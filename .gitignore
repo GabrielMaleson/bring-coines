@@ -1,0 +1,12 @@
+/Library
+*.log
+/ProjectSettings
+*.csproj
+*.dwlt
+*.settings
+*.meta
+*.cache
+*.vsidx
+*.shader
+Temp/FSTimeGet-dfc89bfb3c81a7b4aad5c3ba5f1a8549
+/Temp
