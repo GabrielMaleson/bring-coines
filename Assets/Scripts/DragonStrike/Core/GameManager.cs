@@ -76,7 +76,7 @@ namespace DragonStrike
             dragon.transform.SetParent(transform, false);
             dragon.Init(config, this, spawner);
 
-            ads = AdServices.Create(gameObject);
+            ads = AdServices.Create(gameObject, config);
 
             ui = new GameObject("UI").AddComponent<UIController>();
             ui.transform.SetParent(transform, false);

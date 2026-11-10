@@ -3,7 +3,8 @@
     "rootNamespace": "DragonStrike",
     "references": [
         "Unity.InputSystem",
-        "UnityEngine.UI"
+        "UnityEngine.UI",
+        "UnityEngine.Advertisements"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -12,6 +13,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.unity.ads",
+            "expression": "4.0.0",
+            "define": "DRAGON_UNITY_ADS"
+        }
+    ],
     "noEngineReferences": false
 }

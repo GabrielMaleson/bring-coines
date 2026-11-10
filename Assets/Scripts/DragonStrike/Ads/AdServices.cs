@@ -2,15 +2,20 @@ using UnityEngine;
 
 namespace DragonStrike
 {
-    /// <summary>Chooses the ad implementation. Swap the mock for a real SDK adapter here.</summary>
+    /// <summary>Picks the ad implementation for the current platform.</summary>
     public static class AdServices
     {
-        public static IAdService Create(GameObject host)
+        public static IAdService Create(GameObject host, GameConfig config)
         {
-            // TODO: when an ad network is integrated, return its adapter here, e.g.
-            //   #if !UNITY_EDITOR
-            //   return host.AddComponent<LevelPlayAdService>();
-            //   #endif
+#if DRAGON_UNITY_ADS && !UNITY_EDITOR && (UNITY_ANDROID || UNITY_IOS)
+            if (!config.useMockAds && config.HasAdsGameIds)
+            {
+                var service = host.AddComponent<UnityAdsService>();
+                service.Init(config);
+                return service;
+            }
+#endif
+            // Editor, desktop, missing game IDs or package not installed: simulated ads.
             return host.AddComponent<MockAdService>();
         }
     }

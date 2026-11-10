@@ -65,6 +65,22 @@ namespace DragonStrike
         [Range(0.1f, 1f)] public float reviveSlowMultiplier = 0.5f;
         public float reviveSlowRecoverTime = 3f;
 
+        [Header("Ads (Unity Ads — IDs from the Unity Dashboard > Monetization)")]
+        [Tooltip("Force the simulated ad even on device builds.")]
+        public bool useMockAds = false;
+        public bool adsTestMode = true;
+        public string androidGameId = "";
+        public string iosGameId = "";
+        public string androidRewardedPlacement = "Rewarded_Android";
+        public string iosRewardedPlacement = "Rewarded_iOS";
+
+        public bool HasAdsGameIds =>
+#if UNITY_IOS
+            !string.IsNullOrEmpty(iosGameId);
+#else
+            !string.IsNullOrEmpty(androidGameId);
+#endif
+
         [Header("Swipe")]
         [Tooltip("Minimum swipe length as a fraction of the screen's short side.")]
         [Range(0.01f, 0.3f)] public float minSwipeFraction = 0.06f;
