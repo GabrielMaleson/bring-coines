@@ -3,54 +3,45 @@ using UnityEngine;
 
 namespace DragonStrike
 {
-    /// <summary>
-    /// Spawns, pools and ticks enemies on the single lane. The spawn interval shrinks and the
-    /// blue share grows over time, as set in GameConfig.
-    /// </summary>
     public class EnemySpawner : MonoBehaviour
     {
-        GameConfig config;
-        GameManager game;
+        [SerializeField] Enemy redPrefab;
+        [SerializeField] Enemy bluePrefab;
+        [SerializeField, Min(0)] int prewarmPerType = 4;
 
-        readonly List<Enemy> pool = new List<Enemy>();
+        readonly List<Enemy> redPool = new List<Enemy>();
+        readonly List<Enemy> bluePool = new List<Enemy>();
+        readonly List<Enemy> all = new List<Enemy>();
+
+        GameManager game;
+        GameConfig config;
         float spawnTimer;
         Enemy lastSpawned;
         EnemyType lastType;
         int streak;
 
-        public IReadOnlyList<Enemy> Enemies => pool;
-
-        public void Init(GameConfig cfg, GameManager gm)
+        public void Init(GameManager game, GameConfig config)
         {
-            config = cfg;
-            game = gm;
-            for (int i = 0; i < 8; i++) CreateEnemy();
-        }
-
-        Enemy CreateEnemy()
-        {
-            var go = new GameObject($"Enemy_{pool.Count}");
-            go.transform.SetParent(transform, false);
-            var enemy = go.AddComponent<Enemy>();
-            enemy.Init(config, game);
-            pool.Add(enemy);
-            return enemy;
+            this.game = game;
+            this.config = config;
+            for (int i = 0; i < prewarmPerType; i++)
+            {
+                Create(redPrefab, redPool);
+                Create(bluePrefab, bluePool);
+            }
         }
 
         public void ResetForRun()
         {
-            ClearAll();
+            ClearAll(config.spawnGraceTime);
             streak = 0;
-            lastSpawned = null;
-            spawnTimer = config.spawnGraceTime;
         }
 
-        /// <summary>Removes every enemy and gives the player a short breather (used on revive).</summary>
-        public void ClearAll(float graceTime = -1f)
+        public void ClearAll(float graceTime)
         {
-            foreach (var e in pool) e.Deactivate();
+            foreach (var enemy in all) enemy.Deactivate();
             lastSpawned = null;
-            if (graceTime >= 0f) spawnTimer = graceTime;
+            spawnTimer = graceTime;
         }
 
         public void Tick(float dt, float elapsed, float speed, DragonController dragon)
@@ -59,62 +50,67 @@ namespace DragonStrike
             if (spawnTimer <= 0f && HasRoomToSpawn())
             {
                 SpawnNext(elapsed);
-                float interval = config.SpawnIntervalAt(elapsed);
-                spawnTimer = interval * (1f + Random.Range(-config.spawnIntervalJitter, config.spawnIntervalJitter));
+                float jitter = Random.Range(-config.spawnIntervalJitter, config.spawnIntervalJitter);
+                spawnTimer = config.SpawnIntervalAt(elapsed) * (1f + jitter);
             }
 
-            // Tick a snapshot by index: an enemy can end the run mid-loop, which is fine.
-            for (int i = 0; i < pool.Count; i++)
+            for (int i = 0; i < all.Count; i++)
             {
-                var e = pool[i];
-                if (e.IsActive) e.Tick(dt, speed, dragon);
+                if (all[i].IsActive) all[i].Tick(dt, speed, dragon);
             }
+        }
+
+        public Enemy GetClosestInReach(float dragonY, float reach)
+        {
+            Enemy best = null;
+            float bestDistance = float.MaxValue;
+            foreach (var enemy in all)
+            {
+                if (!enemy.IsAlive) continue;
+                float distance = enemy.DistanceTo(dragonY);
+                if (distance <= reach && distance < bestDistance)
+                {
+                    best = enemy;
+                    bestDistance = distance;
+                }
+            }
+            return best;
         }
 
         bool HasRoomToSpawn()
         {
             if (lastSpawned == null || !lastSpawned.IsActive) return true;
-            return config.spawnY - lastSpawned.transform.position.y >= config.minEnemyGap;
+            return transform.position.y - lastSpawned.transform.position.y >= config.minEnemyGap;
         }
 
         void SpawnNext(float elapsed)
         {
             var type = Random.value < config.BlueChanceAt(elapsed) ? EnemyType.Blue : EnemyType.Red;
-
             if (streak >= config.maxSameTypeStreak && type == lastType)
                 type = type == EnemyType.Red ? EnemyType.Blue : EnemyType.Red;
 
             streak = type == lastType ? streak + 1 : 1;
             lastType = type;
 
-            var enemy = GetFromPool();
-            enemy.Spawn(type, new Vector3(0f, config.spawnY, 0f));
+            var enemy = type == EnemyType.Red ? Get(redPrefab, redPool) : Get(bluePrefab, bluePool);
+            enemy.Spawn(transform.position);
             lastSpawned = enemy;
         }
 
-        Enemy GetFromPool()
+        Enemy Get(Enemy prefab, List<Enemy> pool)
         {
-            foreach (var e in pool)
-                if (!e.IsActive) return e;
-            return CreateEnemy();
+            foreach (var enemy in pool)
+                if (!enemy.IsActive) return enemy;
+            return Create(prefab, pool);
         }
 
-        /// <summary>The nearest live enemy within reach in front of the dragon, or null.</summary>
-        public Enemy GetClosestInReach(float dragonY, float reach)
+        Enemy Create(Enemy prefab, List<Enemy> pool)
         {
-            Enemy best = null;
-            float bestDistance = float.MaxValue;
-            foreach (var e in pool)
-            {
-                if (!e.IsAlive) continue;
-                float d = e.DistanceTo(dragonY);
-                if (d <= reach && d < bestDistance)
-                {
-                    best = e;
-                    bestDistance = d;
-                }
-            }
-            return best;
+            var enemy = Instantiate(prefab, transform);
+            enemy.Init(game, config);
+            pool.Add(enemy);
+            all.Add(enemy);
+            return enemy;
         }
     }
 }

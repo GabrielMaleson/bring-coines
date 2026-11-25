@@ -1,10 +1,8 @@
 /Library
 *.log
-/ProjectSettings
 *.csproj
 *.dwlt
 *.settings
-*.meta
 *.cache
 *.vsidx
 *.shader

@@ -2,17 +2,16 @@ using UnityEngine;
 
 namespace DragonStrike
 {
-    /// <summary>Keeps a RectTransform inside Screen.safeArea, clear of notches and home bars.</summary>
     [RequireComponent(typeof(RectTransform))]
     public class SafeArea : MonoBehaviour
     {
-        RectTransform rt;
+        RectTransform rectTransform;
         Rect lastArea;
         Vector2Int lastScreen;
 
         void Awake()
         {
-            rt = (RectTransform)transform;
+            rectTransform = (RectTransform)transform;
             Apply();
         }
 
@@ -28,14 +27,11 @@ namespace DragonStrike
             lastScreen = new Vector2Int(Screen.width, Screen.height);
             if (Screen.width <= 0 || Screen.height <= 0) return;
 
-            Vector2 min = lastArea.position;
-            Vector2 max = lastArea.position + lastArea.size;
-            min.x /= Screen.width; min.y /= Screen.height;
-            max.x /= Screen.width; max.y /= Screen.height;
-
-            rt.anchorMin = min;
-            rt.anchorMax = max;
-            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            var size = new Vector2(Screen.width, Screen.height);
+            rectTransform.anchorMin = lastArea.min / size;
+            rectTransform.anchorMax = lastArea.max / size;
+            rectTransform.offsetMin = Vector2.zero;
+            rectTransform.offsetMax = Vector2.zero;
         }
     }
 }

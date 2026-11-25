@@ -13,31 +13,18 @@ namespace DragonStrike
         Down,
     }
 
-    /// <summary>
-    /// Turns touch/mouse drags into swipes. A swipe fires as soon as the finger passes the
-    /// distance threshold, not on release, so it feels instant.
-    /// Keyboard for editor testing: A/D/←/→ = attack, W/S/↑/↓ = parry, Esc/P = pause.
-    /// </summary>
-    public class SwipeInput : MonoBehaviour
+    public class SwipeInput
     {
         public event Action<SwipeDirection> Swiped;
         public event Action PausePressed;
 
-        float minSwipeFraction = 0.06f;
-        float maxSwipeTime = 0.6f;
-
+        readonly GameConfig config;
         bool tracking;
-        bool consumed;
-        Vector2 startPos;
+        Vector2 startPosition;
         float startTime;
 
-        public void Configure(GameConfig config)
-        {
-            minSwipeFraction = config.minSwipeFraction;
-            maxSwipeTime = config.maxSwipeTime;
-        }
+        public SwipeInput(GameConfig config) => this.config = config;
 
-        /// <summary>Classifies a drag. Returns None if it's shorter than the threshold.</summary>
         public static SwipeDirection Classify(Vector2 delta, float minDistance)
         {
             if (delta.magnitude < minDistance) return SwipeDirection.None;
@@ -46,7 +33,7 @@ namespace DragonStrike
             return delta.y > 0f ? SwipeDirection.Up : SwipeDirection.Down;
         }
 
-        void Update()
+        public void Poll()
         {
             ReadPointer();
             ReadKeyboard();
@@ -58,35 +45,34 @@ namespace DragonStrike
             if (pointer == null) return;
 
             var press = pointer.press;
-            Vector2 pos = pointer.position.ReadValue();
+            Vector2 position = pointer.position.ReadValue();
 
             if (press.wasPressedThisFrame)
             {
                 tracking = true;
-                consumed = false;
-                startPos = pos;
+                startPosition = position;
                 startTime = Time.unscaledTime;
             }
 
-            if (tracking && !consumed && press.isPressed)
+            if (!tracking) return;
+
+            if (Time.unscaledTime - startTime > config.maxSwipeTime)
             {
-                if (Time.unscaledTime - startTime > maxSwipeTime)
-                {
-                    consumed = true; // slow drag: not a swipe
-                }
-                else
-                {
-                    float minDistance = Mathf.Min(Screen.width, Screen.height) * minSwipeFraction;
-                    var dir = Classify(pos - startPos, minDistance);
-                    if (dir != SwipeDirection.None)
-                    {
-                        consumed = true; // one action per touch
-                        Swiped?.Invoke(dir);
-                    }
-                }
+                tracking = false;
+                return;
             }
 
-            if (press.wasReleasedThisFrame) tracking = false;
+            float minDistance = Mathf.Min(Screen.width, Screen.height) * config.minSwipeFraction;
+            var direction = Classify(position - startPosition, minDistance);
+            if (direction != SwipeDirection.None)
+            {
+                tracking = false;
+                Swiped?.Invoke(direction);
+            }
+            else if (!press.isPressed)
+            {
+                tracking = false;
+            }
         }
 
         void ReadKeyboard()

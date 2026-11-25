@@ -3,107 +3,79 @@ using UnityEngine;
 
 namespace DragonStrike
 {
-    /// <summary>
-    /// Owns the run for Variação A (single lane, swipe to attack or parry, one revive per run
-    /// from a rewarded ad). Builds the scene at runtime, holds the state machine
-    /// (Menu → Playing ⇄ Paused → Defeated) and ticks the systems in a fixed order:
-    /// dragon, then enemies, then background.
-    /// </summary>
-    [DefaultExecutionOrder(-100)]
+    public enum GameState
+    {
+        Menu,
+        Playing,
+        Paused,
+        Defeated,
+    }
+
     public class GameManager : MonoBehaviour
     {
+        const string BestTimeKey = "dragonstrike.best_time";
+        const string RevivePlacement = "revive";
+
         [SerializeField] GameConfig config;
+        [SerializeField] DragonController dragon;
+        [SerializeField] EnemySpawner spawner;
+        [SerializeField] ScrollingBackground background;
+        [SerializeField] UIController ui;
+        [SerializeField] Transform cameraTransform;
+        [SerializeField] MonoBehaviour adService;
 
         SwipeInput input;
-        DragonController dragon;
-        EnemySpawner spawner;
-        ScrollingBackground background;
-        UIController ui;
-        CameraShake cameraShake;
         IAdService ads;
-
+        Vector3 cameraBasePosition;
+        float shakeTimer;
         float slowTimer;
         bool adPending;
-        bool built;
 
         public event Action<GameState> StateChanged;
 
-        public GameState State { get; private set; } = GameState.Menu;
-        public GameConfig Config => config;
+        public GameState State { get; private set; }
         public float ElapsedTime { get; private set; }
         public int EnemiesDefeated { get; private set; }
         public int RevivesUsed { get; private set; }
         public bool IsNewRecord { get; private set; }
         public float CurrentSpeed { get; private set; }
         public bool CanRevive => RevivesUsed < config.maxRevivesPerRun;
+        public static float BestTime => PlayerPrefs.GetFloat(BestTimeKey, 0f);
 
-        /// <summary>Used by Bootstrap before Start; assign in the Inspector when placing manually.</summary>
-        public void SetConfig(GameConfig cfg) => config = cfg;
-
-        void Start()
+        void OnValidate()
         {
-            // Start (not Awake) so SetConfig from Bootstrap lands before we build.
-            if (config == null) config = GameConfig.LoadOrDefault();
-            Build();
-            SetState(GameState.Menu);
+            if (adService != null && adService is not IAdService)
+            {
+                Debug.LogWarning($"{adService.GetType().Name} does not implement IAdService.", this);
+                adService = null;
+            }
         }
 
-        void Build()
+        void Awake()
         {
-            if (built) return;
-            built = true;
-
             Application.targetFrameRate = config.targetFrameRate;
             Screen.orientation = ScreenOrientation.Portrait;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
 
-            SetupCamera();
+            ads = adService as IAdService;
+            cameraBasePosition = cameraTransform.localPosition;
 
-            input = gameObject.AddComponent<SwipeInput>();
-            input.Configure(config);
+            input = new SwipeInput(config);
             input.Swiped += OnSwipe;
             input.PausePressed += OnPausePressed;
 
-            background = new GameObject("Background").AddComponent<ScrollingBackground>();
-            background.transform.SetParent(transform, false);
-            background.Init(config);
+            spawner.Init(this, config);
+            dragon.Init(this, config, spawner);
+            ui.Init(this);
 
-            spawner = new GameObject("Enemies").AddComponent<EnemySpawner>();
-            spawner.transform.SetParent(transform, false);
-            spawner.Init(config, this);
-
-            dragon = new GameObject("Dragon").AddComponent<DragonController>();
-            dragon.transform.SetParent(transform, false);
-            dragon.Init(config, this, spawner);
-
-            ads = AdServices.Create(gameObject);
-
-            ui = new GameObject("UI").AddComponent<UIController>();
-            ui.transform.SetParent(transform, false);
-            ui.Init(this, config);
-        }
-
-        void SetupCamera()
-        {
-            var cam = Camera.main;
-            if (cam == null)
-            {
-                var go = new GameObject("Main Camera") { tag = "MainCamera" };
-                cam = go.AddComponent<Camera>();
-            }
-            cam.orthographic = true;
-            cam.orthographicSize = config.cameraOrthoSize;
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = config.backgroundColor;
-            cam.transform.position = new Vector3(0f, 0f, -10f);
-            cam.transform.rotation = Quaternion.identity;
-
-            cameraShake = cam.GetComponent<CameraShake>();
-            if (cameraShake == null) cameraShake = cam.gameObject.AddComponent<CameraShake>();
+            SetState(GameState.Menu);
         }
 
         void Update()
         {
+            input.Poll();
+            UpdateShake();
+
             if (State != GameState.Playing) return;
 
             float dt = Time.deltaTime;
@@ -113,19 +85,26 @@ namespace DragonStrike
             if (slowTimer > 0f)
             {
                 slowTimer -= dt;
-                float recovered = 1f - Mathf.Clamp01(slowTimer / config.reviveSlowRecoverTime);
-                slow = Mathf.Lerp(config.reviveSlowMultiplier, 1f, recovered);
+                slow = Mathf.Lerp(config.reviveSlowMultiplier, 1f, 1f - Mathf.Clamp01(slowTimer / config.reviveSlowRecoverTime));
             }
             CurrentSpeed = config.SpeedAt(ElapsedTime) * slow;
 
-            // Fixed order: the dragon resolves its action before enemies resolve their strikes.
             dragon.Tick(dt);
             if (State != GameState.Playing) return;
             spawner.Tick(dt, ElapsedTime, CurrentSpeed, dragon);
-            background.Tick(dt, CurrentSpeed);
+            background.Tick(CurrentSpeed * dt);
+            ui.RefreshHud();
         }
 
-        // ---------- Input ----------
+        void UpdateShake()
+        {
+            if (shakeTimer <= 0f) return;
+            shakeTimer -= Time.unscaledDeltaTime;
+            Vector2 offset = shakeTimer > 0f
+                ? UnityEngine.Random.insideUnitCircle * (config.shakeStrength * shakeTimer / config.shakeDuration)
+                : Vector2.zero;
+            cameraTransform.localPosition = cameraBasePosition + (Vector3)offset;
+        }
 
         void OnSwipe(SwipeDirection direction)
         {
@@ -148,8 +127,6 @@ namespace DragonStrike
         {
             if (!focused && State == GameState.Playing && !Application.isEditor) Pause();
         }
-
-        // ---------- Flow (also called by UI buttons) ----------
 
         public void StartRun()
         {
@@ -180,7 +157,6 @@ namespace DragonStrike
             SetState(GameState.Playing);
         }
 
-        /// <summary>"Desistir": leave the run and go back to the menu.</summary>
         public void QuitToMenu()
         {
             if (adPending) return;
@@ -190,41 +166,39 @@ namespace DragonStrike
             SetState(GameState.Menu);
         }
 
-        // ---------- Combat callbacks ----------
-
-        public void OnDragonHit(Enemy by)
+        public void OnDragonHit()
         {
             if (State != GameState.Playing) return;
 
             dragon.SetDefeated();
-            cameraShake.Shake(0.3f, 0.25f);
+            shakeTimer = config.shakeDuration;
 #if UNITY_ANDROID || UNITY_IOS
             Handheld.Vibrate();
 #endif
-            if (SaveData.SubmitTime(ElapsedTime)) IsNewRecord = true;
+            if (ElapsedTime > BestTime)
+            {
+                PlayerPrefs.SetFloat(BestTimeKey, ElapsedTime);
+                PlayerPrefs.Save();
+                IsNewRecord = true;
+            }
             SetState(GameState.Defeated);
         }
 
-        public void RegisterEnemyDefeated(Enemy enemy)
-        {
-            EnemiesDefeated++;
-        }
-
-        // ---------- Revive via rewarded ad ----------
+        public void RegisterEnemyDefeated() => EnemiesDefeated++;
 
         public void RequestRevive()
         {
             if (State != GameState.Defeated || !CanRevive || adPending) return;
 
-            if (!ads.IsRewardedReady)
+            if (ads == null || !ads.IsRewardedReady)
             {
-                ui.RefreshDefeat(false, "Anúncio indisponível. Tente novamente.");
+                ui.RefreshDefeat(false, UIController.AdUnavailableMessage);
                 return;
             }
 
             adPending = true;
             ui.RefreshDefeat(true, "");
-            ads.ShowRewarded(AdPlacements.Revive, OnReviveAdFinished);
+            ads.ShowRewarded(RevivePlacement, OnReviveAdFinished);
         }
 
         void OnReviveAdFinished(AdResult result)
@@ -238,18 +212,14 @@ namespace DragonStrike
                     Revive();
                     break;
                 case AdResult.Skipped:
-                    ui.RefreshDefeat(false, "Assista até o fim para reviver.");
+                    ui.RefreshDefeat(false, UIController.AdSkippedMessage);
                     break;
                 default:
-                    ui.RefreshDefeat(false, "Anúncio indisponível. Tente novamente.");
+                    ui.RefreshDefeat(false, UIController.AdUnavailableMessage);
                     break;
             }
         }
 
-        /// <summary>
-        /// "Mais uma chance": clears the lane, grants invulnerability and slows the game for a
-        /// moment, then speeds back up.
-        /// </summary>
         void Revive()
         {
             RevivesUsed++;

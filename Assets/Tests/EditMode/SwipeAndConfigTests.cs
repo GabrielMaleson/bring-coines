@@ -59,8 +59,6 @@ namespace DragonStrike.Tests
         [Test]
         public void Fastest_spacing_leaves_time_for_a_full_parry()
         {
-            // At top speed and shortest interval (with jitter), the next enemy must arrive after
-            // a parry plus its recovery has finished.
             float shortestInterval = config.minSpawnInterval * (1f - config.spawnIntervalJitter);
             float gapSeconds = Mathf.Max(shortestInterval, config.minEnemyGap / config.maxSpeed);
             Assert.GreaterOrEqual(gapSeconds, config.parryDuration + config.parryRecovery - 1e-4f);

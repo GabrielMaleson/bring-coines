@@ -11,22 +11,20 @@ namespace DragonStrike
         Defeated,
     }
 
-    /// <summary>
-    /// The baby dragon. It stays in a single lane (Variação A), so it never moves;
-    /// it only attacks (claws/tail) or parries (wings). Ticked by GameManager.
-    /// </summary>
     public class DragonController : MonoBehaviour
     {
-        static readonly Color BodyColor = new Color(0.35f, 0.85f, 0.4f);
-        static readonly Color DefeatedColor = new Color(0.45f, 0.45f, 0.45f);
+        const float FlickerRate = 12f;
+        const float FlickerAlpha = 0.35f;
 
-        GameConfig config;
+        [SerializeField] SpriteRenderer body;
+        [SerializeField] GameObject attackVisual;
+        [SerializeField] GameObject parryVisual;
+        [SerializeField] Color defeatedColor = new Color(0.45f, 0.45f, 0.45f);
+
         GameManager game;
+        GameConfig config;
         EnemySpawner spawner;
-
-        SpriteRenderer body;
-        SpriteRenderer slash;
-        SpriteRenderer shield;
+        Color baseColor;
 
         float stateTimer;
         float invulnerableTimer;
@@ -38,36 +36,12 @@ namespace DragonStrike
         public bool IsInvulnerable => invulnerableTimer > 0f;
         public float Y => transform.position.y;
 
-        public void Init(GameConfig cfg, GameManager gm, EnemySpawner enemySpawner)
+        public void Init(GameManager game, GameConfig config, EnemySpawner spawner)
         {
-            config = cfg;
-            game = gm;
-            spawner = enemySpawner;
-
-            transform.position = new Vector3(0f, config.dragonY, 0f);
-
-            body = SpriteFactory.CreateRenderer("Body", transform, SpriteFactory.Circle, BodyColor, 10);
-            body.transform.localScale = Vector3.one * 1.1f;
-
-            var wingL = SpriteFactory.CreateRenderer("WingL", body.transform, SpriteFactory.Circle, BodyColor * 0.8f, 9);
-            wingL.transform.localPosition = new Vector3(-0.5f, -0.1f, 0f);
-            wingL.transform.localScale = new Vector3(0.5f, 0.7f, 1f);
-            var wingR = SpriteFactory.CreateRenderer("WingR", body.transform, SpriteFactory.Circle, BodyColor * 0.8f, 9);
-            wingR.transform.localPosition = new Vector3(0.5f, -0.1f, 0f);
-            wingR.transform.localScale = new Vector3(0.5f, 0.7f, 1f);
-
-            // Attack visual: a white slash in front of the dragon, covering the attack reach.
-            slash = SpriteFactory.CreateRenderer("Slash", transform, SpriteFactory.Square, new Color(1f, 1f, 1f, 0.85f), 12);
-            slash.transform.localPosition = new Vector3(0f, config.attackReach * 0.55f, 0f);
-            slash.transform.localScale = new Vector3(1.6f, 0.18f, 1f);
-            slash.enabled = false;
-
-            // Parry visual: a cyan wing-guard.
-            shield = SpriteFactory.CreateRenderer("Shield", transform, SpriteFactory.Square, new Color(0.4f, 0.9f, 1f, 0.9f), 12);
-            shield.transform.localPosition = new Vector3(0f, 0.75f, 0f);
-            shield.transform.localScale = new Vector3(1.5f, 0.25f, 1f);
-            shield.enabled = false;
-
+            this.game = game;
+            this.config = config;
+            this.spawner = spawner;
+            baseColor = body.color;
             ResetForRun();
         }
 
@@ -123,6 +97,19 @@ namespace DragonStrike
             RefreshVisuals();
         }
 
+        public void SetDefeated()
+        {
+            State = DragonState.Defeated;
+            bufferedAction = PlayerAction.None;
+            RefreshVisuals();
+        }
+
+        public void Revive(float invulnerability)
+        {
+            ResetForRun();
+            invulnerableTimer = invulnerability;
+        }
+
         void AdvanceState()
         {
             switch (State)
@@ -143,7 +130,6 @@ namespace DragonStrike
         {
             State = state;
             stateTimer = duration;
-            // A zero-length state finishes immediately so it never eats a frame.
             if (state != DragonState.Idle && duration <= 0f) AdvanceState();
         }
 
@@ -158,46 +144,33 @@ namespace DragonStrike
             SetState(DragonState.Attacking, config.attackDuration);
 
             var target = spawner.GetClosestInReach(Y, config.attackReach);
-            if (target == null) return; // whiffed: the only cost is recovery time
+            if (target == null) return;
 
             switch (CombatRules.ResolveAttack(target.Type, IsInvulnerable))
             {
                 case AttackOutcome.EnemyDefeated:
-                    target.Defeat(countsAsKill: true);
+                    target.Defeat(true);
                     break;
                 case AttackOutcome.PlayerHit:
                     target.PlayStrike();
-                    game.OnDragonHit(target);
-                    break;
-                case AttackOutcome.NoEffect:
+                    game.OnDragonHit();
                     break;
             }
         }
 
-        public void SetDefeated()
-        {
-            State = DragonState.Defeated;
-            bufferedAction = PlayerAction.None;
-            RefreshVisuals();
-        }
-
-        public void Revive(float invulnerability)
-        {
-            ResetForRun();
-            invulnerableTimer = invulnerability;
-        }
-
         void RefreshVisuals()
         {
-            if (body == null) return;
+            SetActive(attackVisual, State == DragonState.Attacking);
+            SetActive(parryVisual, State == DragonState.Parrying);
 
-            slash.enabled = State == DragonState.Attacking;
-            shield.enabled = State == DragonState.Parrying;
+            var color = State == DragonState.Defeated ? defeatedColor : baseColor;
+            if (IsInvulnerable && Mathf.FloorToInt(Time.time * FlickerRate) % 2 == 0) color.a *= FlickerAlpha;
+            body.color = color;
+        }
 
-            var c = State == DragonState.Defeated ? DefeatedColor : BodyColor;
-            // Flicker while invulnerable.
-            if (IsInvulnerable && Mathf.FloorToInt(Time.time * 12f) % 2 == 0) c.a = 0.35f;
-            body.color = c;
+        static void SetActive(GameObject target, bool active)
+        {
+            if (target.activeSelf != active) target.SetActive(active);
         }
     }
 }
