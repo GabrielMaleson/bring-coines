@@ -15,13 +15,17 @@ namespace DragonStrike
         [SerializeField] GameObject hudPanel;
         [SerializeField] GameObject pausePanel;
         [SerializeField] GameObject defeatPanel;
+        [SerializeField] GameObject levelCompletePanel;
 
         [Header("Menu")]
+        [SerializeField] TMP_Text menuLevelText;
         [SerializeField] TMP_Text menuRecordText;
         [SerializeField] Button playButton;
 
         [Header("HUD")]
+        [SerializeField] TMP_Text hudScoreText;
         [SerializeField] TMP_Text hudTimeText;
+        [SerializeField] TMP_Text hudComboText;
         [SerializeField] Button pauseButton;
 
         [Header("Pause")]
@@ -36,7 +40,13 @@ namespace DragonStrike
         [SerializeField] Button retryButton;
         [SerializeField] Button defeatMenuButton;
 
+        [Header("Level Complete")]
+        [SerializeField] TMP_Text levelCompleteStatsText;
+        [SerializeField] Button nextLevelButton;
+        [SerializeField] Button levelCompleteMenuButton;
+
         GameManager game;
+        Camera uiCamera;
         string reviveLabel;
 
         public void Init(GameManager game)
@@ -44,13 +54,18 @@ namespace DragonStrike
             this.game = game;
             reviveLabel = reviveButtonLabel.text;
 
-            playButton.onClick.AddListener(game.StartRun);
+            var canvas = pauseButton.GetComponentInParent<Canvas>(true).rootCanvas;
+            uiCamera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+
+            playButton.onClick.AddListener(game.Play);
             pauseButton.onClick.AddListener(game.Pause);
             resumeButton.onClick.AddListener(game.Resume);
             giveUpButton.onClick.AddListener(game.QuitToMenu);
             reviveButton.onClick.AddListener(game.RequestRevive);
-            retryButton.onClick.AddListener(game.StartRun);
+            retryButton.onClick.AddListener(game.Retry);
             defeatMenuButton.onClick.AddListener(game.QuitToMenu);
+            nextLevelButton.onClick.AddListener(game.NextLevel);
+            levelCompleteMenuButton.onClick.AddListener(game.QuitToMenu);
 
             game.StateChanged += OnStateChanged;
         }
@@ -60,16 +75,20 @@ namespace DragonStrike
             if (game != null) game.StateChanged -= OnStateChanged;
         }
 
-        public void RefreshHud() => hudTimeText.text = FormatTime(game.ElapsedTime);
+        public bool IsBlockingPointer(Vector2 screenPosition) =>
+            pauseButton.gameObject.activeInHierarchy &&
+            RectTransformUtility.RectangleContainsScreenPoint((RectTransform)pauseButton.transform, screenPosition, uiCamera);
+
+        public void RefreshHud()
+        {
+            hudScoreText.text = game.Score.ToString();
+            hudTimeText.text = FormatTime(game.ElapsedTime);
+            hudComboText.text = game.Combo >= 2 ? $"Combo x{game.Combo}" : "";
+        }
 
         public void RefreshDefeat(bool adPending, string status)
         {
-            string record = game.IsNewRecord
-                ? "<color=#ffd34d>Novo recorde!</color>"
-                : $"Recorde: {FormatTime(GameManager.BestTime)}";
-            defeatStatsText.text =
-                $"Tempo: {FormatTime(game.ElapsedTime)}\n{record}\nInimigos derrotados: {game.EnemiesDefeated}";
-
+            defeatStatsText.text = RunStats();
             reviveButton.gameObject.SetActive(game.CanRevive);
             reviveButton.interactable = !adPending;
             reviveButtonLabel.text = adPending ? AdLoadingLabel : reviveLabel;
@@ -84,23 +103,41 @@ namespace DragonStrike
             return $"{tenths / 600:00}:{tenths % 600 / 10:00}.{tenths % 10}";
         }
 
+        string RunStats()
+        {
+            string record = game.IsNewRecord
+                ? "<color=#ffd34d>Novo recorde!</color>"
+                : $"Recorde: {game.BestScore}";
+            return $"Pontuação: {game.Score}\n{record}\n" +
+                   $"Tempo: {FormatTime(game.ElapsedTime)}\n" +
+                   $"Inimigos derrotados: {game.EnemiesDefeated}\n" +
+                   $"Maior combo: x{game.MaxCombo}";
+        }
+
         void OnStateChanged(GameState state)
         {
             menuPanel.SetActive(state == GameState.Menu);
             hudPanel.SetActive(state == GameState.Playing || state == GameState.Paused);
             pausePanel.SetActive(state == GameState.Paused);
             defeatPanel.SetActive(state == GameState.Defeated);
+            levelCompletePanel.SetActive(state == GameState.LevelComplete);
 
             switch (state)
             {
                 case GameState.Menu:
-                    menuRecordText.text = $"Recorde: {FormatTime(GameManager.BestTime)}";
+                    var level = game.UnlockedLevel;
+                    menuLevelText.text = $"{level.worldName} - {level.levelName}";
+                    menuRecordText.text = $"Recorde: {game.BestScoreFor(level)}";
                     break;
                 case GameState.Playing:
                     RefreshHud();
                     break;
                 case GameState.Defeated:
                     RefreshDefeat(false, "");
+                    break;
+                case GameState.LevelComplete:
+                    levelCompleteStatsText.text = RunStats();
+                    nextLevelButton.gameObject.SetActive(game.HasNextLevel);
                     break;
             }
         }

@@ -5,7 +5,8 @@ namespace DragonStrike
     public enum DragonState
     {
         Idle,
-        Attacking,
+        WeakAttack,
+        StrongAttack,
         Parrying,
         Recovering,
         Defeated,
@@ -17,11 +18,11 @@ namespace DragonStrike
         const float FlickerAlpha = 0.35f;
 
         [SerializeField] SpriteRenderer body;
-        [SerializeField] GameObject attackVisual;
+        [SerializeField] GameObject weakAttackVisual;
+        [SerializeField] GameObject strongAttackVisual;
         [SerializeField] GameObject parryVisual;
         [SerializeField] Color defeatedColor = new Color(0.45f, 0.45f, 0.45f);
 
-        GameManager game;
         GameConfig config;
         EnemySpawner spawner;
         Color baseColor;
@@ -36,9 +37,8 @@ namespace DragonStrike
         public bool IsInvulnerable => invulnerableTimer > 0f;
         public float Y => transform.position.y;
 
-        public void Init(GameManager game, GameConfig config, EnemySpawner spawner)
+        public void Init(GameConfig config, EnemySpawner spawner)
         {
-            this.game = game;
             this.config = config;
             this.spawner = spawner;
             baseColor = body.color;
@@ -110,12 +110,34 @@ namespace DragonStrike
             invulnerableTimer = invulnerability;
         }
 
+        void Perform(PlayerAction action)
+        {
+            switch (action)
+            {
+                case PlayerAction.Parry:
+                    SetState(DragonState.Parrying, config.parryDuration);
+                    break;
+                case PlayerAction.WeakAttack:
+                    SetState(DragonState.WeakAttack, config.weakDuration);
+                    var target = spawner.GetClosestInReach(Y, config.weakReach);
+                    if (target != null) target.TakeHit(config.weakDamage);
+                    break;
+                case PlayerAction.StrongAttack:
+                    SetState(DragonState.StrongAttack, config.strongDuration);
+                    spawner.HitAllInReach(Y, config.strongReach, config.strongDamage);
+                    break;
+            }
+        }
+
         void AdvanceState()
         {
             switch (State)
             {
-                case DragonState.Attacking:
-                    SetState(DragonState.Recovering, config.attackRecovery);
+                case DragonState.WeakAttack:
+                    SetState(DragonState.Recovering, config.weakRecovery);
+                    break;
+                case DragonState.StrongAttack:
+                    SetState(DragonState.Recovering, config.strongRecovery);
                     break;
                 case DragonState.Parrying:
                     SetState(DragonState.Recovering, config.parryRecovery);
@@ -133,34 +155,10 @@ namespace DragonStrike
             if (state != DragonState.Idle && duration <= 0f) AdvanceState();
         }
 
-        void Perform(PlayerAction action)
-        {
-            if (action == PlayerAction.Parry)
-            {
-                SetState(DragonState.Parrying, config.parryDuration);
-                return;
-            }
-
-            SetState(DragonState.Attacking, config.attackDuration);
-
-            var target = spawner.GetClosestInReach(Y, config.attackReach);
-            if (target == null) return;
-
-            switch (CombatRules.ResolveAttack(target.Type, IsInvulnerable))
-            {
-                case AttackOutcome.EnemyDefeated:
-                    target.Defeat(true);
-                    break;
-                case AttackOutcome.PlayerHit:
-                    target.PlayStrike();
-                    game.OnDragonHit();
-                    break;
-            }
-        }
-
         void RefreshVisuals()
         {
-            SetActive(attackVisual, State == DragonState.Attacking);
+            SetActive(weakAttackVisual, State == DragonState.WeakAttack);
+            SetActive(strongAttackVisual, State == DragonState.StrongAttack);
             SetActive(parryVisual, State == DragonState.Parrying);
 
             var color = State == DragonState.Defeated ? defeatedColor : baseColor;

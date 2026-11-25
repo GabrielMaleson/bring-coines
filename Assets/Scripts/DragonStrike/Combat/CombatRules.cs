@@ -1,54 +1,45 @@
+using UnityEngine;
+
 namespace DragonStrike
 {
-    public enum EnemyType
-    {
-        Red,
-        Blue,
-    }
-
     public enum PlayerAction
     {
         None,
-        Attack,
+        WeakAttack,
+        StrongAttack,
         Parry,
-    }
-
-    public enum AttackOutcome
-    {
-        EnemyDefeated,
-        PlayerHit,
-        NoEffect,
     }
 
     public enum StrikeOutcome
     {
-        EnemyDefeated,
-        EnemyRepelled,
-        EnemyWaits,
         PlayerHit,
+        Repelled,
+        ParryDefeat,
+        ParryPushBack,
+        ParryStun,
     }
 
     public static class CombatRules
     {
-        public static PlayerAction ActionForSwipe(SwipeDirection direction) => direction switch
+        public static PlayerAction ActionForGesture(Gesture gesture) => gesture switch
         {
-            SwipeDirection.Left or SwipeDirection.Right => PlayerAction.Attack,
-            SwipeDirection.Up or SwipeDirection.Down => PlayerAction.Parry,
+            Gesture.SwipeUp or Gesture.SwipeDown => PlayerAction.WeakAttack,
+            Gesture.SwipeLeft or Gesture.SwipeRight => PlayerAction.StrongAttack,
+            Gesture.Tap => PlayerAction.Parry,
             _ => PlayerAction.None,
         };
 
-        public static AttackOutcome ResolveAttack(EnemyType target, bool dragonInvulnerable)
+        public static StrikeOutcome ResolveStrike(bool dragonParrying, bool dragonInvulnerable, bool parryDefeats, bool parryPushesBack)
         {
-            if (target == EnemyType.Red) return AttackOutcome.EnemyDefeated;
-            return dragonInvulnerable ? AttackOutcome.NoEffect : AttackOutcome.PlayerHit;
+            if (dragonParrying)
+            {
+                if (parryDefeats) return StrikeOutcome.ParryDefeat;
+                return parryPushesBack ? StrikeOutcome.ParryPushBack : StrikeOutcome.ParryStun;
+            }
+            return dragonInvulnerable ? StrikeOutcome.Repelled : StrikeOutcome.PlayerHit;
         }
 
-        public static StrikeOutcome ResolveStrike(EnemyType attacker, bool dragonParrying, bool dragonInvulnerable)
-        {
-            if (dragonInvulnerable) return StrikeOutcome.EnemyRepelled;
-            if (dragonParrying)
-                return attacker == EnemyType.Blue ? StrikeOutcome.EnemyDefeated : StrikeOutcome.EnemyWaits;
-            return StrikeOutcome.PlayerHit;
-        }
+        public static int Damage(int baseDamage, bool targetStunned, int stunnedMultiplier) =>
+            targetStunned ? baseDamage * Mathf.Max(1, stunnedMultiplier) : baseDamage;
     }
 }

@@ -1,63 +1,55 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Random = UnityEngine.Random;
 
 namespace DragonStrike
 {
     public class EnemySpawner : MonoBehaviour
     {
-        [SerializeField] Enemy redPrefab;
-        [SerializeField] Enemy bluePrefab;
-        [SerializeField, Min(0)] int prewarmPerType = 4;
+        static readonly Comparison<Enemy> ByY = (a, b) => a.Y.CompareTo(b.Y);
 
-        readonly List<Enemy> redPool = new List<Enemy>();
-        readonly List<Enemy> bluePool = new List<Enemy>();
+        readonly Dictionary<Enemy, List<Enemy>> pools = new Dictionary<Enemy, List<Enemy>>();
         readonly List<Enemy> all = new List<Enemy>();
+        readonly List<Enemy> lane = new List<Enemy>();
 
         GameManager game;
         GameConfig config;
+        LevelData level;
         float spawnTimer;
-        Enemy lastSpawned;
-        EnemyType lastType;
-        int streak;
+        int waveRemaining;
+        bool finalSpawned;
+        Enemy finalEnemy;
 
         public void Init(GameManager game, GameConfig config)
         {
             this.game = game;
             this.config = config;
-            for (int i = 0; i < prewarmPerType; i++)
-            {
-                Create(redPrefab, redPool);
-                Create(bluePrefab, bluePool);
-            }
         }
 
-        public void ResetForRun()
+        public void StartLevel(LevelData level)
         {
-            ClearAll(config.spawnGraceTime);
-            streak = 0;
+            this.level = level;
+            waveRemaining = level.WaveSizeAt(0f);
+            ResetLane(config.spawnGraceTime);
         }
 
-        public void ClearAll(float graceTime)
+        public void ResetLane(float graceTime)
         {
             foreach (var enemy in all) enemy.Deactivate();
-            lastSpawned = null;
             spawnTimer = graceTime;
+            finalSpawned = false;
+            finalEnemy = null;
         }
+
+        public bool IsFinalEnemy(Enemy enemy) => finalEnemy != null && enemy == finalEnemy;
 
         public void Tick(float dt, float elapsed, float speed, DragonController dragon)
         {
-            spawnTimer -= dt;
-            if (spawnTimer <= 0f && HasRoomToSpawn())
-            {
-                SpawnNext(elapsed);
-                float jitter = Random.Range(-config.spawnIntervalJitter, config.spawnIntervalJitter);
-                spawnTimer = config.SpawnIntervalAt(elapsed) * (1f + jitter);
-            }
+            if (elapsed < level.duration) TickWaves(dt, elapsed);
+            else if (!finalSpawned && !AnyAlive()) SpawnFinal();
 
-            for (int i = 0; i < all.Count; i++)
-            {
-                if (all[i].IsActive) all[i].Tick(dt, speed, dragon);
-            }
+            TickEnemies(dt, speed, dragon);
         }
 
         public Enemy GetClosestInReach(float dragonY, float reach)
@@ -77,39 +69,107 @@ namespace DragonStrike
             return best;
         }
 
+        public void HitAllInReach(float dragonY, float reach, int damage)
+        {
+            foreach (var enemy in all)
+            {
+                if (enemy.IsAlive && enemy.DistanceTo(dragonY) <= reach) enemy.TakeHit(damage);
+            }
+        }
+
+        void TickWaves(float dt, float elapsed)
+        {
+            spawnTimer -= dt;
+            if (spawnTimer > 0f || !HasRoomToSpawn()) return;
+
+            var prefab = level.PickEnemy(elapsed, Random.value);
+            if (prefab != null) Spawn(prefab);
+
+            if (--waveRemaining > 0)
+            {
+                float jitter = Random.Range(-level.spawnIntervalJitter, level.spawnIntervalJitter);
+                spawnTimer = level.SpawnIntervalAt(elapsed) * (1f + jitter);
+            }
+            else
+            {
+                waveRemaining = level.WaveSizeAt(elapsed);
+                spawnTimer = level.wavePause;
+            }
+        }
+
+        void SpawnFinal()
+        {
+            finalSpawned = true;
+            if (level.finalEnemy == null)
+            {
+                game.CompleteLevel();
+                return;
+            }
+            finalEnemy = Spawn(level.finalEnemy);
+        }
+
+        void TickEnemies(float dt, float speed, DragonController dragon)
+        {
+            lane.Clear();
+            foreach (var enemy in all)
+            {
+                if (!enemy.IsActive) continue;
+                if (enemy.IsAlive) lane.Add(enemy);
+                else enemy.Tick(dt, speed, float.MinValue, dragon);
+            }
+            lane.Sort(ByY);
+
+            float stopY = dragon.Y + config.strikeDistance;
+            for (int i = 0; i < lane.Count; i++)
+            {
+                var enemy = lane[i];
+                enemy.Tick(dt, speed, stopY, dragon);
+                bool stillInFront = i + 1 >= lane.Count || enemy.Y <= lane[i + 1].Y;
+                if (enemy.IsAlive && stillInFront) stopY = enemy.Y + config.enemySpacing;
+            }
+        }
+
+        bool AnyAlive()
+        {
+            foreach (var enemy in all)
+                if (enemy.IsAlive) return true;
+            return false;
+        }
+
         bool HasRoomToSpawn()
         {
-            if (lastSpawned == null || !lastSpawned.IsActive) return true;
-            return transform.position.y - lastSpawned.transform.position.y >= config.minEnemyGap;
+            foreach (var enemy in all)
+            {
+                if (enemy.IsAlive && transform.position.y - enemy.Y < config.minSpawnGap) return false;
+            }
+            return true;
         }
 
-        void SpawnNext(float elapsed)
+        Enemy Spawn(Enemy prefab)
         {
-            var type = Random.value < config.BlueChanceAt(elapsed) ? EnemyType.Blue : EnemyType.Red;
-            if (streak >= config.maxSameTypeStreak && type == lastType)
-                type = type == EnemyType.Red ? EnemyType.Blue : EnemyType.Red;
+            if (!pools.TryGetValue(prefab, out var pool))
+            {
+                pool = new List<Enemy>();
+                pools.Add(prefab, pool);
+            }
 
-            streak = type == lastType ? streak + 1 : 1;
-            lastType = type;
+            Enemy enemy = null;
+            foreach (var pooled in pool)
+            {
+                if (pooled.IsActive) continue;
+                enemy = pooled;
+                break;
+            }
 
-            var enemy = type == EnemyType.Red ? Get(redPrefab, redPool) : Get(bluePrefab, bluePool);
+            if (enemy == null)
+            {
+                enemy = Instantiate(prefab, transform);
+                enemy.Init(game, config);
+                pool.Add(enemy);
+                all.Add(enemy);
+            }
+
             enemy.Spawn(transform.position);
-            lastSpawned = enemy;
-        }
-
-        Enemy Get(Enemy prefab, List<Enemy> pool)
-        {
-            foreach (var enemy in pool)
-                if (!enemy.IsActive) return enemy;
-            return Create(prefab, pool);
-        }
-
-        Enemy Create(Enemy prefab, List<Enemy> pool)
-        {
-            var enemy = Instantiate(prefab, transform);
-            enemy.Init(game, config);
-            pool.Add(enemy);
-            all.Add(enemy);
             return enemy;
         }
     }

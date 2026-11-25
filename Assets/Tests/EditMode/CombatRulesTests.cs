@@ -4,59 +4,53 @@ namespace DragonStrike.Tests
 {
     public class CombatRulesTests
     {
-        [TestCase(SwipeDirection.Left, PlayerAction.Attack)]
-        [TestCase(SwipeDirection.Right, PlayerAction.Attack)]
-        [TestCase(SwipeDirection.Up, PlayerAction.Parry)]
-        [TestCase(SwipeDirection.Down, PlayerAction.Parry)]
-        [TestCase(SwipeDirection.None, PlayerAction.None)]
-        public void Horizontal_swipe_attacks_and_vertical_swipe_parries(SwipeDirection dir, PlayerAction expected)
+        [TestCase(Gesture.SwipeUp, PlayerAction.WeakAttack)]
+        [TestCase(Gesture.SwipeDown, PlayerAction.WeakAttack)]
+        [TestCase(Gesture.SwipeLeft, PlayerAction.StrongAttack)]
+        [TestCase(Gesture.SwipeRight, PlayerAction.StrongAttack)]
+        [TestCase(Gesture.Tap, PlayerAction.Parry)]
+        [TestCase(Gesture.None, PlayerAction.None)]
+        public void Gestures_map_to_actions(Gesture gesture, PlayerAction expected)
         {
-            Assert.AreEqual(expected, CombatRules.ActionForSwipe(dir));
+            Assert.AreEqual(expected, CombatRules.ActionForGesture(gesture));
         }
 
         [Test]
-        public void Attack_defeats_red()
+        public void Unguarded_strike_hits()
         {
-            Assert.AreEqual(AttackOutcome.EnemyDefeated, CombatRules.ResolveAttack(EnemyType.Red, false));
+            Assert.AreEqual(StrikeOutcome.PlayerHit, CombatRules.ResolveStrike(false, false, false, false));
         }
 
         [Test]
-        public void Attack_on_blue_gets_countered()
+        public void Invulnerability_repels()
         {
-            Assert.AreEqual(AttackOutcome.PlayerHit, CombatRules.ResolveAttack(EnemyType.Blue, false));
+            Assert.AreEqual(StrikeOutcome.Repelled, CombatRules.ResolveStrike(false, true, false, false));
         }
 
         [Test]
-        public void Attack_on_blue_while_invulnerable_has_no_effect()
+        public void Parry_stuns_by_default()
         {
-            Assert.AreEqual(AttackOutcome.NoEffect, CombatRules.ResolveAttack(EnemyType.Blue, true));
+            Assert.AreEqual(StrikeOutcome.ParryStun, CombatRules.ResolveStrike(true, false, false, false));
         }
 
         [Test]
-        public void Parry_defeats_blue()
+        public void Parry_can_push_back()
         {
-            Assert.AreEqual(StrikeOutcome.EnemyDefeated, CombatRules.ResolveStrike(EnemyType.Blue, true, false));
+            Assert.AreEqual(StrikeOutcome.ParryPushBack, CombatRules.ResolveStrike(true, false, false, true));
         }
 
         [Test]
-        public void Red_waits_for_guard_to_drop()
+        public void Parry_defeat_takes_priority()
         {
-            Assert.AreEqual(StrikeOutcome.EnemyWaits, CombatRules.ResolveStrike(EnemyType.Red, true, false));
+            Assert.AreEqual(StrikeOutcome.ParryDefeat, CombatRules.ResolveStrike(true, true, true, true));
         }
 
-        [TestCase(EnemyType.Red)]
-        [TestCase(EnemyType.Blue)]
-        public void Unguarded_strike_hits(EnemyType type)
+        [TestCase(2, false, 2, 2)]
+        [TestCase(2, true, 2, 4)]
+        [TestCase(1, true, 0, 1)]
+        public void Stunned_targets_take_multiplied_damage(int baseDamage, bool stunned, int multiplier, int expected)
         {
-            Assert.AreEqual(StrikeOutcome.PlayerHit, CombatRules.ResolveStrike(type, false, false));
-        }
-
-        [TestCase(EnemyType.Red, false)]
-        [TestCase(EnemyType.Red, true)]
-        [TestCase(EnemyType.Blue, false)]
-        public void Invulnerability_repels_every_strike(EnemyType type, bool parrying)
-        {
-            Assert.AreEqual(StrikeOutcome.EnemyRepelled, CombatRules.ResolveStrike(type, parrying, true));
+            Assert.AreEqual(expected, CombatRules.Damage(baseDamage, stunned, multiplier));
         }
     }
 }

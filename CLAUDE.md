@@ -1,72 +1,89 @@
 # Dragon Strike: Claude notes
 
 Unity 6 (6000.3, URP 2D), portrait mobile. Design source: the Notion GDD
-(https://app.notion.com/p/GDD-402ebe90e7ac800abb19e259849fa3d6). **Read-only: never edit the GDD.**
+(https://app.notion.com/p/GDD-402ebe90e7ac800abb19e259849fa3d6). **Read-only: never edit the GDD.** WebFetch can't read it (login-gated), so work from text the user pastes.
 
 ## Decision: Variation A (Variação A)
 
-We are building Variation A only. Do not add mechanics from other variations unless the user asks.
+The game follows the Variation A GDD text the user provided (2026-11-25). It replaced an earlier endless red/blue prototype. Don't bring back mechanics from that prototype or from other variations unless the user asks.
 
-- **Single lane.** The dragon never moves. Enemies run down the lane at it.
-- **Horizontal swipe = Attack.** Hits the closest enemy within `attackReach`. Red dies. Blue counters, and the dragon is captured.
-- **Vertical swipe = Parry.** Lasts `parryDuration`. A Blue strike is blocked and Blue dies. Red waits in front of the guard, then strikes as soon as it drops.
-- **One hit = defeat.** There is no win condition. Score is survival time; the best time is saved.
-- **Difficulty rises with time:** speed, spawn rate and Blue share (`GameConfig.SpeedAt / SpawnIntervalAt / BlueChanceAt`).
-- **Pause** via the HUD button or Esc/P. The game auto-pauses when the app is backgrounded.
-- **Rewarded ad, "Mais uma chance".** Once per run from the defeat screen. It clears the lane, gives 2 s of invulnerability, and slows the game, which then eases back to full speed.
+### From the GDD
+- **Concept:** a baby dragon defends its refuge from waves of human knights trying to capture it, using quick attacks and defenses.
+- **Weak attack, vertical swipe:** precise and fast. Damages the closest enemy in reach.
+- **Strong attack, horizontal swipe:** heavier and slightly slower. Area of effect: damages every enemy in reach, with less damage per enemy than the weak attack.
+- **Parry, tap:** the only defense. Stuns the enemy for 2–3 s, and stunned enemies take extra damage.
+- **Score:** enemies defeated (by tier) + run duration + items collected + combos.
+- **Progression:** levels within worlds. A level runs from the start to a final enemy: about 3–5 min early on, 8–10 min later. Each level is faster, with a steeper speed scale, and adds new variants of the world's faction. Each world brings a new faction with its own moves and attacks.
+- **World 1, knights:** they don't always die in one hit, and a parry sometimes defeats them or pushes them back to the start of the lane.
+- **World 2, ninjas (not built):** disguises as civilians or travellers, or looking like one enemy while having another's abilities.
+- **Known limitations the GDD lists:** static main character, early game feels like waiting, predictable waves, maybe too easy.
+
+### Implementation choices (not in the GDD; confirm or change with the user)
+- One lane. The dragon is static at the bottom, and enemies walk down and queue behind each other (`enemySpacing`), so the strong attack can hit a crowd.
+- An enemy that reaches the dragon telegraphs a strike (`windupTime`, `windupIndicator`). The parry must be active when the strike lands.
+- A strike that lands captures the dragon and ends the run. The rewarded-ad revive ("Mais uma chance") from the earlier prototype is kept: once per run, it clears the lane, gives brief invulnerability, and slows the game for a moment.
+- Combo: defeats chained within `comboWindow` seconds. Each step after the first adds `comboStepBonus`.
+- Items: only the score hook exists (`GameManager.RegisterItemCollected`). No pickup mechanic has been designed.
+- Waves: groups of `WaveSize` enemies separated by `wavePause`. After `duration`, normal spawns stop. Once the lane is clear, `finalEnemy` spawns, and defeating it completes the level and unlocks the next one.
+- Progress (highest unlocked level) and best score per level are saved in PlayerPrefs, keyed by the LevelData asset name.
 - UI text is Portuguese (pt-BR).
 
 ## Code rules
 
-- Everything is placed and wired by hand in the scene. No code builds GameObjects, UI or sprites at runtime; the only exception is enemy pooling, which instantiates prefabs.
-- `GameManager` is the only hub. It holds the serialized references, calls `Init` on each system in `Awake`, and ticks them in a fixed order in `Update`: input, dragon, enemies, background, HUD. Systems have no `Update` of their own (except `SafeArea`).
-- All tuning goes in the `GameConfig` ScriptableObject. No magic numbers in components beyond small visual constants.
-- Combat outcomes live only in `CombatRules`, which is pure and unit-tested. Change rules there and update `Assets/Tests/EditMode`.
-- Keep comments to a minimum. Don't add factory or helper scripts for things that belong in the scene.
+- Everything is placed and wired by hand in the scene. No code builds GameObjects, UI or sprites at runtime; the only exception is the spawner instantiating enemy prefabs into pools.
+- `GameManager` is the only hub. It holds the serialized references, calls `Init` on the systems in `Awake`, and ticks them in a fixed order in `Update`: input, dragon, enemies, HUD. Systems have no `Update` of their own (except `SafeArea`).
+- Global tuning goes in `GameConfig`, per-level tuning in `LevelData`, and per-enemy stats on the enemy prefab.
+- Combat outcomes live in `CombatRules`, which is pure and unit-tested. Change rules there and update `Assets/Tests/EditMode`.
+- Keep comments to a minimum. No factory or helper scripts for things that belong in the scene.
 - Commit `.meta` files: scene references depend on script GUIDs.
 
 ## Scripts (`Assets/Scripts/DragonStrike`)
 
 | File | Role |
 |---|---|
-| `Core/GameManager.cs` | State machine (`GameState`), run stats, best time (PlayerPrefs), revive flow, camera shake |
-| `Core/GameConfig.cs` | ScriptableObject with every tuning value |
-| `Combat/CombatRules.cs` | Combat enums and attack/strike resolution |
-| `Input/SwipeInput.cs` | Plain C# class polled by `GameManager`. Touch/mouse swipes, plus keyboard A/D/←/→ to attack, W/S/↑/↓ to parry, Esc/P to pause |
-| `Player/DragonController.cs` | Dragon state (Idle → Attacking/Parrying → Recovering), input buffer, visuals |
-| `Enemies/Enemy.cs` | Enemy prefab behaviour; its type (Red/Blue) is set on the prefab |
-| `Enemies/EnemySpawner.cs` | Spawns at its own position, pools per prefab, enforces gap and streak cap |
-| `World/ScrollingBackground.cs` | Scrolls its direct children down and wraps them |
+| `Core/GameManager.cs` | `GameState`, level flow, score/combo, save data, revive, camera shake |
+| `Core/GameConfig.cs` | Global tuning: attacks, parry, input, lane, score, revive |
+| `Core/LevelData.cs` | One level: world/level name, length, speed curve, waves, weighted enemy table, final enemy |
+| `Combat/CombatRules.cs` | Gesture → action, strike resolution, stun damage |
+| `Input/GestureInput.cs` | Plain C# class polled by `GameManager`. Swipes and taps, ignoring presses on the pause button. Keyboard: W/S/↑/↓ weak, A/D/←/→ strong, Space parry, Esc/P pause |
+| `Player/DragonController.cs` | Dragon state machine, input buffer, attack and parry visuals |
+| `Enemies/Enemy.cs` | Enemy prefab: tier, HP, speed, windup, parry defeat/push-back chances; advance → windup → strike, stun |
+| `Enemies/EnemySpawner.cs` | Waves, per-prefab pools, lane queueing, final enemy |
 | `UI/UIController.cs` | Panels, labels, button listeners (added in code) |
 | `UI/SafeArea.cs` | Fits a RectTransform to `Screen.safeArea` |
 | `Ads/IAdService.cs`, `Ads/MockAdService.cs` | Ad abstraction and a fake 1.5 s ad. A real SDK adapter implements `IAdService` |
 
 ## Scene setup
 
-1. **Config:** Assets > Create > Dragon Strike > Game Config.
+1. **Data:**
+   - Assets > Create > Dragon Strike > **Game Config** (one).
+   - Assets > Create > Dragon Strike > **Level**, one per level. Fill each level's enemy table (prefab, weight, `fromTime`) and its `finalEnemy`.
 2. **Camera:** Main Camera, orthographic (size ≈ 6), at (0, 0, -10).
-3. **Dragon:** a GameObject with `DragonController`, placed low in the lane (e.g. y = -3.5). Assign:
+3. **Dragon:** a GameObject with `DragonController`, low in the lane (e.g. y = -3.5). Assign:
    - `body`: its SpriteRenderer.
-   - `attackVisual`: a child placed in front of the dragon, inactive.
-   - `parryVisual`: a child shield, inactive.
-4. **Enemy prefabs:** two prefabs with `Enemy`, one with type Red and one with type Blue. Assign:
+   - `weakAttackVisual`, `strongAttackVisual`, `parryVisual`: child objects, inactive.
+4. **Enemy prefabs:** one prefab per enemy type, each with `Enemy`. Set its stats and assign:
    - `body`: a SpriteRenderer.
-   - `reachIndicator`: a child that shows when the enemy is in attack reach.
+   - `windupIndicator` and `stunIndicator`: child objects.
 
-   Keep Red and Blue readable by shape as well as colour.
-5. **Spawner:** a GameObject with `EnemySpawner` at the top of the lane, x matching the dragon (e.g. y = 7.5). Keep it unrotated at scale 1. Assign both prefabs.
-6. **Background:** a GameObject with `ScrollingBackground`. Every direct child scrolls. Set `wrapBelowY` and `wrapDistance` to the tile layout (defaults: -8 and 16). Put static art, such as the road, outside it.
-7. **Ads:** add `MockAdService` to any GameObject.
-8. **UI:**
-   - Canvas: Screen Space Overlay, with a Canvas Scaler set to Scale With Screen Size, 1080×1920, match 0.5.
+   Example knight variants: a basic knight with tier 1 and 1 HP; an armoured knight with tier 2, 3 HP, and some parry push-back chance. The final enemy has a high tier and high HP.
+5. **Spawner:** a GameObject with `EnemySpawner` at the top of the lane, x matching the dragon (e.g. y = 7.5). Keep it unrotated at scale 1.
+6. **Ads:** add `MockAdService` to any GameObject.
+7. **UI:**
+   - Canvas with a Canvas Scaler set to Scale With Screen Size, 1080×1920, match 0.5.
    - EventSystem with `InputSystemUIInputModule`.
-   - A full-screen child with `SafeArea`, holding the four panels: Menu, HUD, Pause, Defeat.
+   - A full-screen child with `SafeArea`, holding the five panels: Menu, HUD, Pause, Defeat, Level Complete.
    - Use TextMeshPro text and import TMP Essential Resources when prompted.
    - Add `UIController` and assign every field. **Leave the Buttons' OnClick lists empty**, since listeners are added in code.
-9. **GameManager:** one GameObject. Assign `config`, `dragon`, `spawner`, `background`, `ui`, `cameraTransform` (the Main Camera) and `adService` (the `MockAdService` component).
+8. **GameManager:** one GameObject. Assign:
+   - `config`
+   - `levels`, in play order
+   - `dragon`, `spawner`, `ui`
+   - `cameraTransform`: the Main Camera
+   - `adService`: the `MockAdService` component
 
-Every serialized reference is required. A missing one throws a `NullReferenceException` on Play.
+Every serialized reference is required. A missing one throws a `NullReferenceException` on Play. Keep `weakReach` ≥ `strikeDistance` so the weak attack can reach a striking enemy.
 
 ## Tests
 
-Use Window > General > Test Runner > EditMode. The tests cover combat rules, swipe classification, difficulty curves, a spacing guard (a full parry plus recovery must fit between enemies at top difficulty), and time formatting.
+Use Window > General > Test Runner > EditMode. The tests cover gesture mapping, strike resolution, stun damage, swipe classification, score formulas, reach/speed relationships between the attacks, level curves and the enemy table, and time formatting.
