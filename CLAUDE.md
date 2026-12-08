@@ -87,3 +87,7 @@ Every serialized reference is required. A missing one throws a `NullReferenceExc
 ## Tests
 
 Use Window > General > Test Runner > EditMode. The tests cover gesture mapping, strike resolution, stun damage, swipe classification, score formulas, reach/speed relationships between the attacks, level curves and the enemy table, and time formatting.
+
+## Separate prototype: `Assets/Prototype`
+
+A port of `Assets/previous html/Parry Dragon.html` (three-lane runner, speed as life), requested for a course assignment. It has its own assembly and namespace (`ParryDragon`) and its own hub (`RunnerGame`). It does not follow Variation A, so don't mix mechanics between the two. The code rules above apply. Scene setup, build steps and the assignment checklist are in `Assets/Prototype/README.md`.

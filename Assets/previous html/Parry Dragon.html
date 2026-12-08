@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Speed Runner</title>
+<style>
+:root{--page:#e9ecf2;--ink:#14171f;--panel:#ffffff;--btn:#14171f;--btn-ink:#ffffff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--page:#0c0e13;--ink:#e8eaf0;--panel:#171a22;--btn:#e8eaf0;--btn-ink:#0c0e13}}
+:root[data-theme="dark"]{--page:#0c0e13;--ink:#e8eaf0;--panel:#171a22;--btn:#e8eaf0;--btn-ink:#0c0e13}
+html{color-scheme:light dark;scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0}
+body{background:var(--page);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center}
+#wrap{position:relative;height:min(100%,100vw*1.5);aspect-ratio:2/3;max-width:100%}
+canvas{width:100%;height:100%;display:block;border-radius:8px;background:#14171f}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;background:rgba(10,12,18,.82);border-radius:8px;color:#e8eaf0;padding:24px}
+#ov h1{margin:0;font-size:clamp(26px,6vw,38px)}
+#ov p{margin:0;max-width:34ch;line-height:1.5;font-size:15px;opacity:.9}
+#ov button{margin-top:8px;font:600 16px inherit;font-family:inherit;padding:12px 28px;border:0;border-radius:8px;background:#e8eaf0;color:#0c0e13;cursor:pointer}
+#ov button:focus-visible{outline:3px solid #4ade80;outline-offset:3px}
+#cfg{display:grid;gap:10px;width:min(320px,100%);text-align:left}
+#cfg label{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px}
+#cfg input{width:76px;font:inherit;padding:6px 8px;border-radius:6px;border:1px solid #3a4252;background:#0c0e13;color:#e8eaf0}
+#cfg input:focus-visible{outline:2px solid #4ade80}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="480" height="720"></canvas>
+  <div id="ov">
+    <h1 id="ovT">Speed Runner</h1>
+    <p id="ovP">Sua velocidade é a sua vida. Abaixo de 0.8x você é capturado.<br>Meta: chegar a 10x. Abaixo do mínimo (começa em 0.8x) você é capturado.<br><br>← → / A D: trocar de linha<br>Espaço (segurar): defender<br>Espaço (toque): parry em inimigo próximo (+2.0x)</p>
+    <div id="cfg">
+      <label>Ganho no parry (x)<input id="inParry" type="number" value="0.2" min="0" step="0.1"></label>
+      <label>Perda ao ser acertado por inimigo (%)<input id="inEnemy" type="number" value="30" min="0" max="100" step="1"></label>
+      <label>Escala inicial (50 = normal, 100 = 2×)<input id="inScale" type="number" value="25" min="1" step="1"></label>
+      <label>Aumento da escala a cada 10 s<input id="inRamp" type="number" value="1" min="0" step="0.1"></label>
+      <label>Aumento do mínimo a cada 10 s (x)<input id="inMin" type="number" value="0.1" min="0" step="0.05"></label>
+    </div>
+    <button id="btn">Começar</button>
+  </div>
+</div>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const ov = document.getElementById('ov'), ovT = document.getElementById('ovT'), ovP = document.getElementById('ovP'), btn = document.getElementById('btn');
+
+// Constantes de balanceamento
+const W = 480, H = 720, LANES = 3, LW = W / LANES, SIZE = 44, PY = H - 130;
+const CFG = { parry: 0.2, enemyLoss: 30, scale: 25, scaleRamp: 1, minRamp: 0.1 };
+const curScale = () => (CFG.scale + CFG.scaleRamp * S.time / 10) / 50;   // 1 = velocidade base
+const minSpeed = () => MIN_SPEED + CFG.minRamp * Math.floor(S.time / 10);   // definidos na tela inicial
+const BASE_SCROLL = 300;      // px/s com velocidade 1.0x
+const PASSIVE_GAIN = 0.05;    // +x por segundo
+const DRAIN_MIN = 0.1, DRAIN_MAX = 0.5, DRAIN_RAMP = 4;    // -x por segundo defendendo
+const MIN_SPEED = 0.8, WIN_SPEED = 10;
+const PARRY_WINDOW = 1.0;     // segundos antes da colisão
+const TAP_MAX = 0.22;         // segundos máx. para contar como toque
+const IFRAMES = 1.0;
+const laneX = l => l * LW + LW / 2;
+
+let S = null, last = 0;
+
+function reset() {
+  S = { run: true, speed: 1, max: 1, time: 0, lane: 1, defending: false, holdT: 0, inv: 0,
+        nextSpawn: 320, ents: [], fx: [], bg: 0, parryFlash: 0 };
+}
+
+function spawnRow() {
+  const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
+  const count = Math.random() < 0.4 ? 2 : 1;       // sempre sobra ao menos 1 linha livre
+  for (let i = 0; i < count; i++) {
+    const type = Math.random() < 0.55 ? 'enemy' : 'obstacle';
+    S.ents.push({ type, lane: lanes[i], y: -SIZE, done: false });
+  }
+}
+
+function popup(text, color) { S.fx.push({ text, color, y: PY - 50, t: 0 }); }
+
+function penalty(mult, label) {
+  S.speed *= mult;
+  S.inv = IFRAMES;
+  popup(label, '#ff6b6b');
+}
+
+function tryParry() {
+  const scroll = BASE_SCROLL * S.speed * curScale();
+  let best = null;
+  for (const e of S.ents) {
+    if (e.type !== 'enemy' || e.done || e.lane !== S.lane || e.y > PY) continue;
+    const gap = PY - e.y - SIZE;                    // distância até o impacto
+    if (gap <= scroll * PARRY_WINDOW && (!best || e.y > best.y)) best = e;
+  }
+  if (best) {
+    best.done = true;
+    S.speed += CFG.parry;
+    S.parryFlash = 0.25;
+    popup('PARRY +' + CFG.parry.toFixed(1) + 'x', '#ffd166');
+  }
+}
+
+function update(dt) {
+  const scroll = BASE_SCROLL * S.speed * curScale();
+  S.time += dt;
+  S.speed += PASSIVE_GAIN * dt;
+  if (S.defending) { S.holdT += dt; S.speed -= (DRAIN_MIN + (DRAIN_MAX - DRAIN_MIN) * Math.min(1, S.holdT / DRAIN_RAMP)) * dt; }
+  S.inv = Math.max(0, S.inv - dt);
+  S.parryFlash = Math.max(0, S.parryFlash - dt);
+  S.bg += scroll * dt;
+
+  S.nextSpawn -= scroll * dt;
+  if (S.nextSpawn <= 0) { spawnRow(); S.nextSpawn = 220 + Math.random() * 140; }
+
+  for (const e of S.ents) {
+    e.y += scroll * dt;
+    if (e.done || e.lane !== S.lane || Math.abs(e.y - PY) >= SIZE) continue;
+    if (e.type === 'enemy') {
+      if (S.defending || S.inv > 0) continue;        // ignorado
+      e.done = true; penalty(1 - CFG.enemyLoss / 100, 'Inimigo −' + CFG.enemyLoss + '%');
+    } else {
+      if (S.inv > 0) continue;
+      e.done = true; penalty(0.9, 'Obstáculo −10%');
+    }
+  }
+  S.ents = S.ents.filter(e => e.y < H + SIZE && !(e.done && e.y > PY + SIZE));
+  for (const f of S.fx) { f.t += dt; f.y -= 40 * dt; }
+  S.fx = S.fx.filter(f => f.t < 0.9);
+
+  S.max = Math.max(S.max, S.speed);
+  if (S.speed >= WIN_SPEED) endGame(true);
+  else if (S.speed < minSpeed()) endGame(false);
+}
+
+function endGame(win) {
+  S.run = false;
+  ovT.textContent = win ? 'Vitória!' : 'Capturado';
+  ovP.innerHTML = 'Você sobreviveu por <b>' + fmt(S.time) + '</b><br>Velocidade final: ' + S.speed.toFixed(2) + 'x<br>Velocidade máxima: ' + S.max.toFixed(2) + 'x';
+  btn.textContent = 'Reiniciar';
+  ov.classList.remove('hide');
+  btn.focus();
+}
+
+function fmt(t) {
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return String(m).padStart(2, '0') + ':' + s.toFixed(1).padStart(4, '0');
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#14171f'; ctx.fillRect(0, 0, W, H);
+  // Faixas e divisórias em scroll
+  for (let l = 0; l < LANES; l++) {
+    ctx.fillStyle = l % 2 ? '#181c25' : '#1b2029';
+    ctx.fillRect(l * LW, 0, LW, H);
+  }
+  ctx.strokeStyle = '#3a4252'; ctx.lineWidth = 3; ctx.setLineDash([26, 22]);
+  ctx.lineDashOffset = -(S.bg % 48);
+  for (let l = 1; l < LANES; l++) { ctx.beginPath(); ctx.moveTo(l * LW, 0); ctx.lineTo(l * LW, H); ctx.stroke(); }
+  ctx.setLineDash([]);
+
+  // Zona de ataque dos inimigos (janela de parry)
+  const zoneLen = BASE_SCROLL * S.speed * curScale() * PARRY_WINDOW;
+  for (const e of S.ents) {
+    if (e.type !== 'enemy' || e.done || e.y > PY) continue;
+    const zx = laneX(e.lane) - SIZE / 2, zy = e.y + SIZE / 2;
+    const live = e.lane === S.lane && (PY - e.y - SIZE) <= zoneLen;   // jogador dentro da zona: aperte ESPAÇO
+    ctx.fillStyle = live ? 'rgba(255,209,102,.38)' : 'rgba(229,56,59,.22)';
+    ctx.fillRect(zx, zy, SIZE, zoneLen);
+    ctx.strokeStyle = live ? '#ffd166' : 'rgba(229,56,59,.85)';
+    ctx.lineWidth = live ? 3 : 2;
+    ctx.strokeRect(zx, zy, SIZE, zoneLen);
+  }
+
+  // Entidades
+  for (const e of S.ents) {
+    const x = laneX(e.lane);
+    if (e.type === 'enemy') {
+      ctx.fillStyle = '#e5383b';
+      ctx.beginPath(); ctx.arc(x, e.y, SIZE / 2, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = '#8d93a0';
+      ctx.fillRect(x - SIZE / 2, e.y - SIZE / 2, SIZE, SIZE);
+    }
+  }
+
+  // Jogador
+  const blink = S.inv > 0 && Math.floor(S.inv / 0.08) % 2 === 0;
+  ctx.globalAlpha = blink ? 0.25 : 1;
+  const px = laneX(S.lane);
+  ctx.fillStyle = S.defending ? '#4ade80' : '#4cc9f0';
+  ctx.beginPath(); ctx.roundRect(px - SIZE / 2, PY - SIZE / 2, SIZE, SIZE, 10); ctx.fill();
+  if (S.defending) {
+    ctx.strokeStyle = '#bbf7d0'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(px, PY, SIZE * 0.78, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  if (S.parryFlash > 0) {
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 4; ctx.globalAlpha = S.parryFlash / 0.25;
+    ctx.beginPath(); ctx.arc(px, PY, SIZE * (1.6 - S.parryFlash * 2), 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Popups
+  ctx.textAlign = 'center'; ctx.font = '700 18px system-ui,sans-serif';
+  for (const f of S.fx) { ctx.globalAlpha = 1 - f.t / 0.9; ctx.fillStyle = f.color; ctx.fillText(f.text, px, f.y); }
+  ctx.globalAlpha = 1;
+
+  // HUD
+  ctx.fillStyle = 'rgba(8,10,15,.72)'; ctx.fillRect(0, 0, W, 96);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#9aa3b5'; ctx.font = '500 13px system-ui,sans-serif';
+  ctx.fillText('Velocidade', 18, 24); 
+  ctx.textAlign = 'right'; ctx.fillText('Tempo', W - 18, 24);
+  ctx.textAlign = 'center'; ctx.fillText('Mínimo', W / 2, 24);
+  const danger = S.speed < minSpeed() + 0.2;
+  ctx.textAlign = 'left'; ctx.font = '800 40px system-ui,sans-serif';
+  ctx.fillStyle = danger ? '#ff6b6b' : '#e8eaf0';
+  ctx.fillText(S.speed.toFixed(2) + 'x', 18, 62);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#e8eaf0';
+  ctx.fillText(fmt(S.time), W - 18, 62);
+  ctx.textAlign = 'center'; ctx.font = '700 28px system-ui,sans-serif'; ctx.fillStyle = '#ffb4a2';
+  ctx.fillText(minSpeed().toFixed(2) + 'x', W / 2, 60);
+  ctx.font = '500 13px system-ui,sans-serif'; ctx.fillStyle = '#9aa3b5';
+  ctx.textAlign = 'left'; ctx.fillText('Máx ' + S.max.toFixed(2) + 'x', 18, 88);
+  ctx.textAlign = 'right'; ctx.fillText('Meta ' + WIN_SPEED + 'x', W - 18, 88);
+}
+
+function loop(ts) {
+  const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
+  if (S && S.run) update(dt);
+  if (S) draw();
+  requestAnimationFrame(loop);
+}
+
+const num = (id, def, min, max) => { const v = parseFloat(document.getElementById(id).value); return isFinite(v) ? Math.min(max, Math.max(min, v)) : def; };
+function start() {
+  CFG.parry = num('inParry', 0.2, 0, 50);
+  CFG.enemyLoss = num('inEnemy', 30, 0, 100);
+  CFG.scale = num('inScale', 25, 1, 1000);
+  CFG.scaleRamp = num('inRamp', 1, 0, 100);
+  CFG.minRamp = num('inMin', 0.1, 0, 5);
+  document.activeElement.blur();
+  reset(); ov.classList.add('hide');
+}
+btn.addEventListener('click', start);
+
+// Controles
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (S && S.run && ['ArrowLeft', 'ArrowRight', ' '].includes(k)) e.preventDefault();
+  if (!S || !S.run) { if (k === 'Enter') start(); return; }
+  if (e.repeat) return;
+  if (k === 'ArrowLeft' || k === 'a' || k === 'A') S.lane = Math.max(0, S.lane - 1);
+  else if (k === 'ArrowRight' || k === 'd' || k === 'D') S.lane = Math.min(LANES - 1, S.lane + 1);
+  else if (k === ' ') { S.defending = true; S.holdT = 0; }
+});
+addEventListener('keyup', e => {
+  if (e.key !== ' ' || !S || !S.run || !S.defending) return;
+  S.defending = false;
+  if (S.holdT <= TAP_MAX) tryParry();
+});
+addEventListener('blur', () => { if (S) S.defending = false; });
+
+reset(); S.run = false; draw();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
