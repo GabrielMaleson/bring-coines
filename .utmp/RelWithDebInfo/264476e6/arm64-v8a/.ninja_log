@@ -1,0 +1,23 @@
+# ninja log v5
+13	2877	8185492185498684	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	d7e86ced619d2ca0
+160	971	8185492166438201	FramePacing/CMakeFiles/swappywrapper.dir/UnitySwappyWrapper.cpp.o	3f7fbbe58ff4380b
+103	2409	8185492180812173	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	dfd51c0449ab5c2e
+977	1335	8185492169313261	C:/Users/Gabriel Maleson/OneDrive/Documentos/GitHub/bring-coines/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/264476e6/obj/arm64-v8a/libswappywrapper.so	63f557753c7ec8aa
+57	2372	8185492180297464	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	f5388a02a04cb6bf
+2878	3041	8185492187153828	C:/Users/Gabriel Maleson/OneDrive/Documentos/GitHub/bring-coines/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/264476e6/obj/arm64-v8a/libgame.so	ca60ecd77c7ea95e
+79	2729	8185492184045360	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	e8f0bb3b99fcb0fa
+1	2413	8185492180792059	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	32cbdc6fa8178037
+25	2493	8185492181676467	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	38a703d61597ba52
+131	2462	8185492181354243	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	4b5630c96eab3755
+40	2750	8185492184249647	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	b7efcf0a95bc03af
+137	1980	8185624462300629	FramePacing/CMakeFiles/swappywrapper.dir/UnitySwappyWrapper.cpp.o	3f7fbbe58ff4380b
+1980	2298	8185624465447721	C:/Users/Gabriel Maleson/OneDrive/Documentos/GitHub/bring-coines/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/264476e6/obj/arm64-v8a/libswappywrapper.so	63f557753c7ec8aa
+113	12382	8185624566328755	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	dfd51c0449ab5c2e
+90	12419	8185624566714901	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	f5388a02a04cb6bf
+22	12438	8185624566902483	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	32cbdc6fa8178037
+74	12450	8185624567014707	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	4b5630c96eab3755
+31	12531	8185624567803582	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	38a703d61597ba52
+126	12768	8185624570213088	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	e8f0bb3b99fcb0fa
+100	12802	8185624570547084	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	b7efcf0a95bc03af
+10	12850	8185624571014780	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	d7e86ced619d2ca0
+12850	12994	8185624572485328	C:/Users/Gabriel Maleson/OneDrive/Documentos/GitHub/bring-coines/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/264476e6/obj/arm64-v8a/libgame.so	ca60ecd77c7ea95e

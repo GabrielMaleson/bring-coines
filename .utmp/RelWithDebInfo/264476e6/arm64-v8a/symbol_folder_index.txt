@@ -1,0 +1,1 @@
+C:\Users\Gabriel Maleson\OneDrive\Documentos\GitHub\bring-coines\Library\Bee\Android\Prj\IL2CPP\Gradle\unityLibrary\build\intermediates\cxx\RelWithDebInfo\264476e6\obj\arm64-v8a
